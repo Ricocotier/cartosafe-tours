@@ -2417,7 +2417,7 @@ function pageViolences(){
 let annee=new Date().getFullYear(), seul37=false;
 const noms={};
 function pageFeminisme(){
- const i=infosDe("__feminisme"), tot={...TOTAUX,...(i.totaux||{})}, an=new Date().getFullYear(), ans=[...new Set([...Object.keys(FICHIERS).map(Number),...Object.keys(tot).map(Number)])].sort((a,b)=>b-a), dern=ans[0];
+ const i=infosDe("__feminisme"), tot={...TOTAUX,...(i.totaux||{})}, an=new Date().getFullYear(), ans=[...new Set([...Object.keys(fichiers()).map(Number),...Object.keys(tot).map(Number)])].sort((a,b)=>b-a), dern=ans[0];
  if(!ans.includes(annee))annee=ans[0];
  const nb=a=>tot[a]?.n??noms[a]?.length??"–";
  const serie=[...ans].reverse(), max=Math.max(1,...serie.map(x=>+nb(x)||0)), temo=recents(i.temoignages||[]);
@@ -2445,7 +2445,7 @@ function pageFeminisme(){
   <h4 class="rubrique">Année par année</h4>
   <div class="histo">${serie.map(x=>`<button type="button" data-an="${x}" class="${x===annee?"on":""}" aria-pressed="${x===annee}" aria-label="${x} : ${nb(x)}"><b>${nb(x)}</b><i style="height:${Math.max(4,Math.round((+nb(x)||0)/max*90))}px"></i><span>${x}</span></button>`).join("")}</div>
   <small>Touchez une année pour afficher les noms. ${dern===an?`La barre ${an} ne couvre pas encore toute l’année.`:""} Décompte <a href="https://www.noustoutes.org/comprendre-les-chiffres/mur-de-femmages-${dern}/" target="_blank" rel="noopener noreferrer">#NousToutes / Inter Orga Féminicides</a>.</small>
-  ${jeton?'<button type="button" id="ptot">Mettre à jour un total</button>':""}</section>
+  ${jeton?'<button type="button" id="pactu" class="go">🔄 Actualiser depuis NousToutes</button><button type="button" id="ptot">Mettre à jour un total</button>':""}</section>
  <details class="bloc avant"><summary>Avant 2022</summary><p><small>Femmes tuées par leur conjoint ou ex-conjoint, chiffres du ministère de l’Intérieur. Ce périmètre est plus restreint que celui de #NousToutes : les deux séries ne se comparent pas.</small></p>
   <ul>${Object.entries(OFFICIELS).reverse().map(([a,n])=>`<li><span>${a}</span><b>${n}</b></li>`).join("")}</ul>
   <p><small><a href="https://www.assemblee-nationale.fr/dyn/16/questions/QANR5L16QE8397.pdf" target="_blank" rel="noopener noreferrer">Source</a> · <a href="https://www.feminicides.fr/f%C3%A9minicides-2021" target="_blank" rel="noopener noreferrer">Les victimes recensées par « Féminicides par compagnons ou ex »</a></small></p></details>
@@ -2652,15 +2652,49 @@ async function moderationHommage(d,x,maj,bouton){
    d.querySelector("p").insertAdjacentHTML("afterend",m?.message?`<div class="hm"><article>${carteMessage(m)}</article></div>`:"<p><small>Ce message n’est plus en ligne.</small></p>")}catch(e){}
  }
 }
+// les fichiers connus, plus ceux des nouvelles années trouvés par le bouton d’actualisation
+const fichiers=()=>({...FICHIERS,...infosDe("__feminisme").fichiers});
+async function lireFichier(id){
+ let u=`https://tabular-api.data.gouv.fr/api/resources/${id}/data/?page_size=50`, t=[];
+ for(let n=0;u&&n<20;n++){const r=await fetch(u);if(!r.ok)throw r.status;const j=await r.json();t.push(...j.data);u=j.links?.next}
+ if(u)throw "fichier trop long";
+ const champ=(o,re)=>{const c=Object.keys(o).find(c=>re.test(c));return c&&o[c]!=null?String(o[c]).trim():""};
+ return t.map(o=>({prenom:champ(o,/pr[ée]nom/i),age:champ(o,/^[âa]ge/i),date:champ(o,/quand|date/i).replace(/^(\d{4})-(\d\d)-(\d\d).*/,"$3/$2/$1"),lieu:champ(o,/^lieu|ville|commune/i),dep:champ(o,/d[ée]part/i)})).filter(x=>x.prenom||x.date||x.lieu);
+}
+// relit le fichier publié par #NousToutes ; le total affiché n’est jamais diminué
+async function actualiserTotaux(bouton){
+ bouton.disabled=true;note(bouton,"Interrogation de data.gouv.fr…");
+ try{
+  const connus=fichiers(), trouves_={};
+  try{
+   const r=await fetch("https://www.data.gouv.fr/api/1/datasets/decompte-et-recensement-des-feminicides/",{cache:"no-store"});
+   if(r.ok)((await r.json()).resources||[]).forEach(f=>{const a=/20\d\d/.exec(f.title||"")?.[0];if(a&&/csv/i.test(f.format||"")&&!connus[a])trouves_[a]=f.id});
+  }catch(e){}
+  const tous={...connus,...trouves_}, an=Math.max(...Object.keys(tous).map(Number)), auj=new Date().toLocaleDateString("sv");
+  // l’année la plus récente et, en tout début d’année, la précédente, encore complétée
+  const annees=[an,an-1].filter(a=>tous[a]), messages=[], nouveaux={};
+  for(const a of annees){
+   const l=await lireFichier(tous[a]);if(!l.length)continue;
+   noms[a]=l;
+   const actuel=(infosDe("__feminisme").totaux?.[a]||TOTAUX[a])?.n||0;
+   const dern=l.map(x=>x.date.split("/").reverse().join("-")).filter(d=>/^\d{4}-\d\d-\d\d$/.test(d)).sort().pop();
+   const jusqua=dern?`, dernier nom daté du ${jour(dern)}`:"";
+   if(l.length>actuel){nouveaux[a]={n:l.length,maj:auj};messages.push(`${a} : ${actuel||"aucun total"} → ${l.length}${jusqua}`)}
+   else messages.push(`${a} : total inchangé (${actuel}) ; le fichier compte ${l.length} noms${jusqua}`);
+  }
+  if(!messages.length)throw "fichier vide";
+  if(Object.keys(nouveaux).length||Object.keys(trouves_).length)
+   await majPage("__feminisme",i=>({...i,totaux:{...i.totaux,...nouveaux},fichiers:{...i.fichiers,...trouves_}}));
+  const y=page().scrollTop;dessinerPage();page().scrollTop=y;
+  note($("pactu"),(Object.keys(nouveaux).length?"✅ Sauvegardé. ":"✅ Vérifié. ")+messages.join(" · "));
+ }catch(e){bouton.disabled=false;note(bouton,"Échec de l’actualisation : "+e,false)}
+}
 async function chargerNoms(a){
  if(noms[a])return ecrireNoms();
  const echec=()=>{if($("victimes")&&a===annee)$("victimes").innerHTML=`<p>Liste indisponible pour ${a}. <a href="https://www.noustoutes.org/comprendre-les-chiffres/mur-de-femmages-${a}/" target="_blank" rel="noopener noreferrer">La consulter chez #NousToutes</a>.</p>`};
- if(!FICHIERS[a])return echec();
+ if(!fichiers()[a])return echec();
  try{
-  let u=`https://tabular-api.data.gouv.fr/api/resources/${FICHIERS[a]}/data/?page_size=50`, t=[];
-  for(let n=0;u&&n<12;n++){const r=await fetch(u);if(!r.ok)throw r.status;const j=await r.json();t.push(...j.data);u=j.links?.next}
-  const champ=(o,re)=>{const c=Object.keys(o).find(c=>re.test(c));return c&&o[c]!=null?String(o[c]).trim():""};
-  noms[a]=t.map(o=>({prenom:champ(o,/pr[ée]nom/i),age:champ(o,/^[âa]ge/i),date:champ(o,/quand|date/i).replace(/^(\d{4})-(\d\d)-(\d\d).*/,"$3/$2/$1"),lieu:champ(o,/^lieu|ville|commune/i),dep:champ(o,/d[ée]part/i)})).filter(x=>x.prenom||x.date||x.lieu);
+  noms[a]=await lireFichier(fichiers()[a]);
   if(!noms[a].length)throw "vide";
   if(a===annee)ecrireNoms();
  }catch(e){delete noms[a];echec()}
@@ -2715,6 +2749,7 @@ page().addEventListener("click",async e=>{
  if(d.han||d.hmois){if(d.han)histoAn=+d.han;else histoMois=+d.hmois;const y=page().scrollTop;dessinerPage();page().scrollTop=y;return}
  if(d.an){annee=+d.an;const y=page().scrollTop;dessinerPage();page().scrollTop=y;return}
  if(d.ajout)return saisir(d.ajout);
+ if(b.id==="pactu")return actualiserTotaux(b);
  if(b.id==="ptot"){
   mini(`<h2>Total annuel</h2><label>Année<input id="ta" type="number" value="${annee}"></label><label>Nombre publié par #NousToutes<input id="tn" type="number" min="0"></label><button id="tok" class="go">Enregistrer</button><p id="am" role="status"></p>`);
   return $("tok").onclick=async()=>{const a=$("ta").value, n=$("tn").value;if(!a||n==="")return;try{await majPage("__feminisme",i=>({...i,totaux:{...i.totaux,[a]:{n:+n,maj:new Date().toLocaleDateString("sv")}}}));$("mini").close();dessinerPage()}catch(x){$("am").textContent="Échec : "+x}};

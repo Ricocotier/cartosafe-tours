@@ -2534,7 +2534,9 @@ function ajouterPhotos(){
 }
 function ecrireNoms(){
  const boite=$("victimes"), l=noms[annee];if(!boite||!l)return;
- const vus=l.filter(x=>!seul37||/indre.et.loire|^37\b/i.test(x.dep));
+ // de la plus récente à la plus ancienne ; les dates illisibles en dernier
+ const quand=x=>{const m=/(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(x.date);return m?m[3]*10000+m[2]*100+ +m[1]:0};
+ const vus=l.filter(x=>!seul37||/indre.et.loire|^37\b/i.test(x.dep)).sort((a,b)=>quand(b)-quand(a));
  boite.innerHTML=`<p><small>${vus.length} nom${vus.length>1?"s":""} dans le fichier publié par #NousToutes (<a href="https://www.data.gouv.fr/datasets/decompte-et-recensement-des-feminicides" target="_blank" rel="noopener noreferrer">data.gouv.fr</a>, Licence Ouverte). Il peut être en retard sur le total.</small></p><p class="invite">💐 Vous l’avez connue ? Touchez sa vignette pour lui rendre hommage.</p><ul class="noms">${vus.map((x,k)=>{const n=hmComptes?.[cleVictime(x,annee)];return `<li><button type="button" data-vic="${k}"><b>${esc(x.prenom||"Femme non nommée")}</b>${x.age?`, ${esc(x.age)} ans`:""}<small>${[x.date,x.lieu,x.dep].filter(Boolean).map(esc).join(" · ")}</small>${n?`<em>💐 ${compte2(n,"message")}</em>`:""}</button></li>`}).join("")}</ul>`;
  boite.querySelectorAll("[data-vic]").forEach(b=>b.onclick=()=>voirHommages(victimeDe(vus[b.dataset.vic],annee)));
  if(!hmComptes)compterHommages();
